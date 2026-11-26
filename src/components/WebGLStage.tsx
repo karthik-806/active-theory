@@ -3,6 +3,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ENVIRONMENTS } from '../data/projects';
 import type { EnvironmentId, ViewRoute } from '../types';
+import {
+  MAX_PARTICLE_BUDGET,
+  MAX_SPINE_RIB_BUDGET,
+  PerformanceManager,
+  type QualityProfile,
+  detectHardwareTier,
+  probeBrowserHardwareSignals,
+} from '../utils/performanceManager';
 import { detectWebGLCapability } from '../utils/webglDetect';
 
 interface WebGLStageProps {
@@ -114,6 +122,7 @@ export function WebGLStage({
   scrollVelocityRef,
   reducedMotion,
 }: WebGLStageProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [fallbackActive, setFallbackActive] = useState(false);
 
@@ -156,11 +165,17 @@ export function WebGLStage({
       return;
     }
 
+    const hardwareSignals = probeBrowserHardwareSignals(
+      renderer.capabilities.maxTextureSize,
+      isSoftwareGl,
+    );
+    const initialTier = detectHardwareTier(hardwareSignals);
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     );
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = false;
@@ -229,9 +244,12 @@ export function WebGLStage({
     const heroGroup = new THREE.Group();
     scene.add(heroGroup);
 
-    // Part 1: Iridescent Dark-Chrome Sculptural Orb
-    const orbGeo = new THREE.IcosahedronGeometry(1.06, isSoftwareGl ? 3 : 4);
-    const orbMat = new THREE.MeshPhysicalMaterial({
+    // Part 1: Iridescent Dark-Chrome Sculptural Orb (dual-tier shaders for dynamic scaling)
+    const orbGeo = new THREE.IcosahedronGeometry(
+      1.06,
+      isSoftwareGl || initialTier === 'low' ? 3 : 4,
+    );
+    const orbPhysicalMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#8FA3B8'),
       metalness: 0.94,
       roughness: 0.16,
@@ -245,7 +263,18 @@ export function WebGLStage({
       bumpScale: 0.008,
       envMapIntensity: 1.12,
     });
-    const orbMesh = new THREE.Mesh(orbGeo, orbMat);
+    const orbStandardMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#8FA3B8'),
+      metalness: 0.9,
+      roughness: 0.22,
+      emissive: new THREE.Color(initialPreset.primaryHex),
+      emissiveIntensity: 0.08,
+      envMapIntensity: 0.9,
+    });
+    const orbMesh = new THREE.Mesh<THREE.IcosahedronGeometry, THREE.Material>(
+      orbGeo,
+      orbPhysicalMat,
+    );
     heroGroup.add(orbMesh);
 
     // Part 2: Outer Refractive Wireframe Lattice Shell (prominent in Env 02 & 03)
@@ -328,30 +357,40 @@ export function WebGLStage({
     const spineGroup = new THREE.Group();
     scene.add(spineGroup);
 
-    const spineRibCount = 26;
-    const ribGeo = new THREE.TorusGeometry(1.05, 0.014, 8, 36);
-    const ribMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#1E293B'),
-      metalness: 0.8,
-      roughness: 0.3,
-      emissive: new THREE.Color(initialPreset.primaryHex),
-      emissiveIntensity: 0.65,
-      transparent: true,
-      opacity: 0.68,
-    });
-    const spineRibs = new THREE.InstancedMesh(ribGeo, ribMat, spineRibCount);
+    const spineRibs = new THREE.InstancedMesh(
+      new THREE.TorusGeometry(1.05, 0.014, 8, 36),
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#1E293B'),
+        metalness: 0.8,
+        roughness: 0.3,
+        emissive: new THREE.Color(initialPreset.primaryHex),
+        emissiveIntensity: 0.65,
+        transparent: true,
+        opacity: 0.68,
+      }),
+      MAX_SPINE_RIB_BUDGET,
+    );
+    const ribGeo = spineRibs.geometry as THREE.TorusGeometry;
+    const ribMat = spineRibs.material as THREE.MeshStandardMaterial;
     spineRibs.frustumCulled = false;
-    for (let i = 0; i < spineRibCount; i++) {
-      const t = i / (spineRibCount - 1);
-      const y = -3.4 - t * 21.5;
-      const scale = 0.65 + Math.sin(t * Math.PI) * 1.15;
-      _dummy.position.set(0, y, -0.6);
-      _dummy.rotation.set(Math.PI * 0.5, 0, t * Math.PI * 2);
-      _dummy.scale.set(scale, scale, 1);
-      _dummy.updateMatrix();
-      spineRibs.setMatrixAt(i, _dummy.matrix);
+
+    function layoutSpineRibs(activeCount: number) {
+      const clamped = Math.max(2, Math.min(activeCount, MAX_SPINE_RIB_BUDGET));
+      spineRibs.count = clamped;
+      for (let i = 0; i < clamped; i++) {
+        const t = i / (clamped - 1);
+        const y = -3.4 - t * 21.5;
+        const scale = 0.65 + Math.sin(t * Math.PI) * 1.15;
+        _dummy.position.set(0, y, -0.6);
+        _dummy.rotation.set(Math.PI * 0.5, 0, t * Math.PI * 2);
+        _dummy.scale.set(scale, scale, 1);
+        _dummy.updateMatrix();
+        spineRibs.setMatrixAt(i, _dummy.matrix);
+      }
+      spineRibs.instanceMatrix.needsUpdate = true;
     }
-    spineRibs.instanceMatrix.needsUpdate = true;
+
+    layoutSpineRibs(MAX_SPINE_RIB_BUDGET);
     spineGroup.add(spineRibs);
 
     // Double helical luminous spinal strands
@@ -387,14 +426,13 @@ export function WebGLStage({
     spineGroup.add(new THREE.Mesh(helixGeoA, helixMatA));
     spineGroup.add(new THREE.Mesh(helixGeoB, helixMatB));
 
-    // --- ABYSSAL DEPTH PARTICLE FIELD ---
-    const particleCount = isMobile ? 420 : 960;
-    const positions = new Float32Array(particleCount * 3);
-    const colors = new Float32Array(particleCount * 3);
+    // --- ABYSSAL DEPTH PARTICLE FIELD (pre-allocated for zero-GC drawRange scaling) ---
+    const positions = new Float32Array(MAX_PARTICLE_BUDGET * 3);
+    const colors = new Float32Array(MAX_PARTICLE_BUDGET * 3);
     const primaryCol = new THREE.Color(initialPreset.primaryHex);
     const secondaryCol = new THREE.Color(initialPreset.secondaryHex);
 
-    for (let i = 0; i < particleCount; i++) {
+    for (let i = 0; i < MAX_PARTICLE_BUDGET; i++) {
       const i3 = i * 3;
       const radius = 2.6 + Math.random() * 14.5;
       const theta = Math.random() * Math.PI * 2;
@@ -424,6 +462,74 @@ export function WebGLStage({
     });
     const particles = new THREE.Points(particleGeo, particleMat);
     scene.add(particles);
+
+    // --- ADAPTIVE PERFORMANCE MANAGER (hardware detection + <55fps scaling) ---
+    function applyQualityProfile(profile: QualityProfile) {
+      particleGeo.setDrawRange(
+        0,
+        Math.min(profile.particleCount, MAX_PARTICLE_BUDGET),
+      );
+      layoutSpineRibs(profile.spineRibCount);
+      spinePointLight.visible = profile.secondaryLightsEnabled;
+
+      if (profile.shaderComplexity === 'physical-full') {
+        orbMesh.material = orbPhysicalMat;
+        orbPhysicalMat.iridescence = 0.92;
+        orbPhysicalMat.clearcoat = 1.0;
+        orbPhysicalMat.bumpScale = 0.008;
+        orbPhysicalMat.envMapIntensity = profile.envMapIntensity;
+      } else if (profile.shaderComplexity === 'physical-lite') {
+        orbMesh.material = orbPhysicalMat;
+        orbPhysicalMat.iridescence = 0;
+        orbPhysicalMat.clearcoat = 0.35;
+        orbPhysicalMat.bumpScale = 0;
+        orbPhysicalMat.envMapIntensity = profile.envMapIntensity;
+      } else {
+        orbMesh.material = orbStandardMat;
+        orbStandardMat.envMapIntensity = profile.envMapIntensity;
+      }
+
+      prismMat.envMapIntensity = profile.envMapIntensity;
+      ringAMat.envMapIntensity = profile.envMapIntensity;
+      ringBMat.envMapIntensity = profile.envMapIntensity;
+      ribMat.envMapIntensity = profile.envMapIntensity;
+
+      if (!isSoftwareGl) {
+        const targetDpr = Math.min(
+          window.devicePixelRatio || 1,
+          profile.pixelRatioCap,
+        );
+        if (Math.abs(renderer.getPixelRatio() - targetDpr) > 0.01) {
+          renderer.setPixelRatio(targetDpr);
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+      }
+
+      if (stageRef.current) {
+        stageRef.current.setAttribute('data-quality-tier', profile.tier);
+        stageRef.current.setAttribute(
+          'data-particles',
+          String(profile.particleCount),
+        );
+        stageRef.current.setAttribute(
+          'data-shader-complexity',
+          profile.shaderComplexity,
+        );
+      }
+    }
+
+    const performanceManager = new PerformanceManager({
+      initialTier,
+      maxTier: initialTier,
+      downgradeThresholdFps: 55,
+      upgradeThresholdFps: 58.5,
+      disableDynamicScaling: isSoftwareGl,
+      onProfileChange: (profile) => {
+        applyQualityProfile(profile);
+      },
+    });
+
+    applyQualityProfile(performanceManager.getProfile());
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -474,9 +580,9 @@ export function WebGLStage({
       corePointLight.color.lerp(_targetSecondary, alpha);
       spinePointLight.color.lerp(_targetPrimary, alpha);
 
-      orbMat.emissive.lerp(_targetPrimary, alpha);
-      orbMat.emissiveIntensity = THREE.MathUtils.lerp(
-        orbMat.emissiveIntensity,
+      orbPhysicalMat.emissive.lerp(_targetPrimary, alpha);
+      orbPhysicalMat.emissiveIntensity = THREE.MathUtils.lerp(
+        orbPhysicalMat.emissiveIntensity,
         preset.id === 1 ? 0.08 : preset.id === 2 ? 0.34 : 0.42,
         alpha,
       );
@@ -494,7 +600,10 @@ export function WebGLStage({
 
       const targetShellOpacity = preset.latticeMode ? 0.72 : preset.wireframe ? 0.56 : 0.22;
       shellMat.opacity = THREE.MathUtils.lerp(shellMat.opacity, targetShellOpacity, alpha);
-      orbMat.wireframe = preset.latticeMode;
+      orbPhysicalMat.wireframe = preset.latticeMode;
+      orbStandardMat.emissive.copy(orbPhysicalMat.emissive);
+      orbStandardMat.emissiveIntensity = orbPhysicalMat.emissiveIntensity;
+      orbStandardMat.wireframe = preset.latticeMode;
     }
 
     function updateScene(dt: number) {
@@ -614,6 +723,14 @@ export function WebGLStage({
       }
     };
 
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        lastTime = performance.now();
+        performanceManager.resetWindow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     function tick() {
       if (disposed) return;
       if (reducedMotionRef.current) {
@@ -621,8 +738,11 @@ export function WebGLStage({
         return;
       }
       const now = performance.now();
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      const rawDeltaMs = now - lastTime;
+      const dt = Math.min(rawDeltaMs / 1000, 0.05);
       lastTime = now;
+
+      performanceManager.recordFrame(rawDeltaMs);
 
       updateScene(dt);
       renderer.render(scene, camera);
@@ -645,13 +765,15 @@ export function WebGLStage({
       renderNowRef.current = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
       orbGeo.dispose();
-      orbMat.dispose();
+      orbPhysicalMat.dispose();
+      orbStandardMat.dispose();
       shellGeo.dispose();
       shellMat.dispose();
       prismGeo.dispose();
@@ -683,6 +805,7 @@ export function WebGLStage({
 
   return (
     <div
+      ref={stageRef}
       className="fixed inset-0 z-0 overflow-hidden pointer-events-none"
       data-testid="webgl-stage"
       data-environment={activePreset.code}
