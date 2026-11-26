@@ -1,0 +1,180 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #0B0B0B;
+  --color-abyss: #05070C;
+  --color-teal-abyss: #09191F;
+  --color-ink-primary: #F5F5F7;
+  --color-ink-secondary: #A1A6B3;
+  --color-ink-muted: #6B7280;
+  --color-accent-violet: #A970FF;
+  --color-accent-teal: #2DD4BF;
+  --color-accent-cyan: #00E5FF;
+  --color-accent-gold: #E5C17B;
+}
+
+@layer base {
+  html {
+    background-color: #0B0B0B;
+    color: #F5F5F7;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: #0B0B0B;
+    color: #F5F5F7;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a, input, textarea, select {
+    outline-color: #A970FF;
+  }
+
+  :focus-visible {
+    outline: 2px solid #A970FF;
+    outline-offset: 2px;
+  }
+}
+
+/* Glass surface that gracefully disables backdrop-filter on software WebGL */
+.at-glass {
+  background: rgba(16, 18, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html:not(.software-gl) .at-glass {
+  background: rgba(16, 18, 24, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.at-cta-glow {
+  box-shadow: 0 0 28px rgba(169, 112, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.at-cta-glow:hover {
+  box-shadow: 0 0 38px rgba(169, 112, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.035em;
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+@keyframes scroll-line-pulse {
+  0% {
+    transform: scaleY(0);
+    transform-origin: top;
+    opacity: 0;
+  }
+  40% {
+    transform: scaleY(1);
+    transform-origin: top;
+    opacity: 1;
+  }
+  60% {
+    transform: scaleY(1);
+    transform-origin: bottom;
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    opacity: 0;
+  }
+}
+
+.animate-scroll-line {
+  animation: scroll-line-pulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes eq-bar {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-eq-1 {
+  animation: eq-bar 0.85s ease-in-out infinite;
+}
+.animate-eq-2 {
+  animation: eq-bar 0.62s ease-in-out 0.15s infinite;
+}
+.animate-eq-3 {
+  animation: eq-bar 0.95s ease-in-out 0.3s infinite;
+}
+.animate-eq-4 {
+  animation: eq-bar 0.72s ease-in-out 0.45s infinite;
+}
+
+@keyframes wipe-in {
+  0% {
+    opacity: 0;
+    clip-path: inset(8% 0% 0% 0%);
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0% 0% 0% 0%);
+    transform: translateY(0);
+  }
+}
+
+.animate-wipe-in {
+  animation: wipe-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Custom thin dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #05070C;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(169, 112, 255, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-scroll-line,
+  .animate-eq-1,
+  .animate-eq-2,
+  .animate-eq-3,
+  .animate-eq-4,
+  .animate-wipe-in {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Active Theory",
+  "description": "Creative digital studio blending story, art, and technology into real-time WebGL and interactive experiences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
